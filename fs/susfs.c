@@ -1300,6 +1300,7 @@ void susfs_sus_kstat_spoof_proc_fd_seq_show(int *out_target_mnt_id, unsigned lon
 #ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME
 static struct st_susfs_uname my_uname = {0};
 DEFINE_STATIC_KEY_FALSE(susfs_is_uname_spoof_buffer_set);
+bool is_susfs_uname_set = false;
 static DEFINE_SEQLOCK(susfs_uname_seqlock);
 
 void susfs_set_uname(void __user **user_info) {
@@ -1318,18 +1319,26 @@ void susfs_set_uname(void __user **user_info) {
 	write_seqlock(&susfs_uname_seqlock);
 	if (!strcmp(info.release, "default")) {
 		strscpy(my_uname.release, utsname()->release, __NEW_UTS_LEN);
+		is_susfs_uname_set = false;
 	} else {
 		strscpy(my_uname.release, info.release, __NEW_UTS_LEN);
+		is_susfs_uname_set = true;
 	}
 	if (!strcmp(info.version, "default")) {
 		strscpy(my_uname.version, utsname()->version, __NEW_UTS_LEN);
 	} else {
 		strscpy(my_uname.version, info.version, __NEW_UTS_LEN);
+		is_susfs_uname_set = true;
 	}
 	write_sequnlock(&susfs_uname_seqlock);
 
-	if (!static_key_enabled(&susfs_is_uname_spoof_buffer_set))
-		static_branch_enable(&susfs_is_uname_spoof_buffer_set);
+	if (is_susfs_uname_set) {
+		if (!static_key_enabled(&susfs_is_uname_spoof_buffer_set))
+			static_branch_enable(&susfs_is_uname_spoof_buffer_set);
+	} else {
+		if (static_key_enabled(&susfs_is_uname_spoof_buffer_set))
+			static_branch_disable(&susfs_is_uname_spoof_buffer_set);
+	}
 
 	SUSFS_LOGI("set spoofed release: '%s', version: '%s'\n",
 				my_uname.release, my_uname.version);
@@ -2235,7 +2244,7 @@ out_copy_to_user:
 }
 
 /* get susfs enabled features */
-static int copy_config_to_buf(const char *config_string, char *buf_ptr, size_t *copied_size, size_t bufsize) {
+static __maybe_unused int copy_config_to_buf(const char *config_string, char *buf_ptr, size_t *copied_size, size_t bufsize) {
 	size_t tmp_size = strlen(config_string);
 
 	*copied_size += tmp_size;
@@ -2250,7 +2259,7 @@ static int copy_config_to_buf(const char *config_string, char *buf_ptr, size_t *
 void susfs_get_enabled_features(void __user **user_info) {
 	struct st_susfs_enabled_features *info = (struct st_susfs_enabled_features *)kzalloc(sizeof(struct st_susfs_enabled_features), GFP_KERNEL);
 	char *buf_ptr = NULL;
-	size_t copied_size = 0;
+	__maybe_unused size_t copied_size = 0;
 	int err = 0;
 
 	if (!info) {
